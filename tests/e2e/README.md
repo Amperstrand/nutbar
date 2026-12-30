@@ -1,10 +1,14 @@
 # tests/e2e — the TollGate harness (real client ↔ real router)
 
 Moved here from `Amperstrand/tollgate-rig` (commit `59d4fe5`, 2026-10-04) by the
-tollgate-rig harvest (amperstrand-ops#725, DO-1). The 20 harness files are
-**byte-identical** to the rig's — verified by sha256 at the move — so everything
-the rig's `demo-logs/` recorded on 2026-09-30 still describes what these scripts
-do. Nothing here changes the daemon; these are tests and venue tooling.
+tollgate-rig harvest (amperstrand-ops#725, DO-1). 19 of the 20 harness files
+are **byte-identical** to the rig's — verified by sha256 at the move — so
+everything the rig's `demo-logs/` recorded on 2026-09-30 still describes what
+these scripts do. The one exception is `router-upstream.sh`, in two lines: its
+`test` cycle used to default to a guest network's SSID and password when run
+without arguments; those are now required arguments (`usage:` error, exit 2)
+so a third party's WiFi credential does not live in this repo. Nothing here
+changes the daemon; these are tests and venue tooling.
 
 What it proved (historical, 2026-09-30, the rig's `demo-logs/20260930-*`): a
 real wallet on a laptop pays a real GL.iNet MT3000 running TollGate — join the
@@ -49,12 +53,13 @@ a different harness.
    the wallet, which is the point.
 4. **A TollGate AP the client can see.** `e2e` takes `.tollgates[0].ssid` from
    `cashud wifi`; if no TollGate AP is visible the run stops there.
-5. **A fallback connection named `stargate`.** After the paid session the
-   harness restores the client's previous WiFi with `cashud wifi/fallback` and,
-   failing that, `nmcli con up stargate`. `stargate` is the x280 venue's home
-   WiFi; `wifi.ssid`/`wifi.psk` in `config.json` are that fallback's
-   credentials. On another venue, name the fallback connection `stargate` or
-   accept that the restore step is a no-op.
+5. **A fallback connection the scripts name.** After the paid session the
+   harness restores the client's previous WiFi with `cashud wifi/fallback`
+   and, failing that, `nmcli con up stargate` (`cli/e2e-payment.sh`,
+   `cli/demo.sh`); `upstream-test.sh` restores to `w3.hub Guests` by name.
+   Both are the x280 venue's networks; `wifi.ssid`/`wifi.psk` in
+   `config.json` are the `stargate` credentials. On another venue, name the
+   fallback connection accordingly or accept that the restore step is a no-op.
 6. **NetworkManager on the client** (`nmcli`), and `wlp59s0` as the WiFi
    interface in one diagnostic path of `cli/e2e-payment.sh` (the portal check,
    line 71).

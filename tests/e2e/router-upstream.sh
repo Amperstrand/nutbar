@@ -5,7 +5,7 @@
 #   upstream wifi <ssid> <password>   Switch to a WiFi upstream
 #   upstream usb                      Switch to USB tethering (phone via USB-A)
 #   upstream status                   Show current upstream + internet state
-#   upstream test <seconds>           Test switching cycle (wifi → usb → wifi)
+#   upstream test <seconds> <ssid> <password>   Test switching cycle (wifi → usb → wifi)
 #
 # WiFi mode: configures wireless.tollgate_uplink (STA on radio0)
 # USB mode: brings up usb0 with DHCP, disables WiFi STA, sets default route
@@ -122,8 +122,8 @@ switch_usb() {
 
 test_cycle() {
     DELAY="${1:-30}"
-    WIFI_SSID="${2:-w3.hub Guests}"
-    WIFI_PASS="${3:-welcome@w3.hub}"
+    WIFI_SSID="${2:?usage: upstream test <seconds> <ssid> <password>}"
+    WIFI_PASS="${3:?usage: upstream test <seconds> <ssid> <password>}"
 
     echo "=== upstream test: wifi ↔ usb every ${DELAY}s ==="
 
