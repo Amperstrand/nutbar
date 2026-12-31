@@ -118,7 +118,8 @@ Full research thread with the failed-command table:
 Preferred-source behavior (USB when present, WiFi STA fallback) is
 metric-based interface preference — design in
 [tollgate-os#29](https://github.com/OpenTollGate/tollgate-os/issues/29).
-For bench/demo switching today, the `upstream-test.sh` script in the
-tollgate-demo checkout (x280 laptop) drives WiFi↔USB transitions over
-SSH; conwrt's `tether`/`tether-android-adb` use cases provision the USB
+For bench/demo switching today, the `tests/e2e/upstream-test.sh` script in
+this repo (moved from the tollgate-rig harvest, ops#725; see
+`tests/e2e/README.md` for the venue contract) drives WiFi↔USB transitions
+over SSH; conwrt's `tether`/`tether-android-adb` use cases provision the USB
 side on any router.

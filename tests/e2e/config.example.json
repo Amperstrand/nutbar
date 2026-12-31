@@ -1,0 +1,65 @@
+{
+  "router": {
+    "ip": "192.168.1.1",
+    "laptopStaticIp": "192.168.1.2",
+    "lanSubnet": "24"
+  },
+  "credentials": {
+    "password": "",
+    "userKey": "~/.ssh/id_ed25519",
+    "harnessKey": "keys/harness_key",
+    "trustFingerprint": "<SHA256:<base64 host-key fingerprint of the router; pinned on first run>"
+  },
+  "wifi": {
+    "mode": "sta",
+    "ssid": "<fallback SSID the laptop returns to after the paid session>",
+    "psk": "<its PSK>",
+    "country": "DE",
+    "setupSsid": "tollgate-setup",
+    "setupPsk": "<PSK of the setup AP the installer brings up>"
+  },
+  "payout": {
+    "lightningAddress": "<the operator's Lightning address>"
+  },
+  "deploy": {
+    "port": 8099,
+    "devSplit": 10,
+    "margin": 0,
+    "mint": "<the Cashu mint URL the router accepts, e.g. https://…/>",
+    "timeoutMs": 480000,
+    "installerFlags": []
+  },
+  "feed": {
+    "repo": "FreedomTechFeed/packages",
+    "tag": "latest",
+    "channel": "alpha",
+    "signKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGDcUgwqi2tGQlI0ElHJofqNxpl71QefUpzRE5gCNU7H release-signing@freedomtechfeed",
+    "signFingerprint": "<SHA256:<base64 fingerprint of the feed signing key>>",
+    "signIdentity": "release-signing@freedomtechfeed",
+    "signNamespace": "freedomtechfeed-release-manifest"
+  },
+  "build": {
+    "installerRepo": "https://github.com/OpenTollGate/tollgate-installer",
+    "installerBinary": "<optional: path to a locally built installer binary>",
+    "wrtHost": "",
+    "wrtCommand": "",
+    "wrtArtifact": ""
+  },
+  "installer": {
+    "source": "https://github.com/felixfelix-bot/tollgate-installer/releases/latest/download/tollgate-installer-linux-amd64"
+  },
+  "gui": {
+    "chromium": "/usr/bin/chromium",
+    "slowMo": 220,
+    "viewport": [
+      1920,
+      1080
+    ],
+    "shotsDir": "shots"
+  },
+  "record": {
+    "fps": 30,
+    "dir": "~/Videos",
+    "prefix": "tollgate-harness"
+  }
+}
