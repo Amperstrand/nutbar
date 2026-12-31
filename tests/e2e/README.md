@@ -90,6 +90,44 @@ systemd-run --user --unit=upstream-test --collect bash upstream-test.sh   # deta
 password, pins the host key) — only on a DUT you own. Acquire the bench place
 first when the router is on the lab bench (`~/conwrt-bench/` is the registry).
 
+## Sustained run with a probe (amperstrand-ops#726)
+
+`sustained.sh` turns the rig's "13+ auto-renewals, zero downtime" log line
+into two measured numbers. It runs `run.sh e2e` once, joins the TollGate AP
+again and **stays**, holds for `--duration` with `probe/probe.py` sampling the
+tunnel at 1 Hz and one `cashud /status` sample per second, optionally runs the
+fallback watchdog (`--watchdog-at`, `--ap-down`, `--ap-up`), then writes
+`report.json` + `report.md` and restores the previous WiFi — also from the
+`EXIT` trap, whatever went wrong.
+
+```bash
+./sustained.sh --duration 3600 --out /tmp/run-$(date -u +%Y%m%dT%H%M%SZ) --min-renewals 13
+# with the watchdog: needs two venue commands that stop and restart the AP
+./sustained.sh --duration 3600 --watchdog-at 600 \
+  --ap-down 'ssh root@192.168.1.1 "wifi down"' --ap-up 'ssh root@192.168.1.1 "wifi up"'
+```
+
+Definitions that the report prints next to every number (see `probe/report.py`):
+resolution = the median interval between probes (an outage shorter than one
+interval can go unseen; one lost request is indistinguishable from an outage of
+one interval); a gap is a maximal run of failed probes, measured from the last
+success to the next; `downtime_seconds` sums gaps of ≥1 failure, a second
+figure counts only ≥2; gaps inside a window where `cashud` reported
+`wifi.on_tollgate_ap == false` are *expected* (the watchdog), the rest
+*unexpected*; `renewals` is cashud's own `/status` counter, and the first
+purchase is not a renewal. **Verdict PASS** iff renewals ≥ the minimum, no
+unexpected downtime, the probe log is complete, autopay was never halted and
+nothing was quarantined. A FAIL is the finding — report it, do not iterate on
+the run (ops#726).
+
+`probe/test_report.py` is the offline self-test (synthetic logs, no network):
+`python3 -m unittest tests/e2e/probe/test_report.py`. On the venue, `cashud`
+is configured by environment, not flags: `CASHUD_WIFI=1 CASHUD_AUTOPAY=1
+CASHUD_MINT=<the venue mint's URL> cashud` (plus `CASHUD_LISTEN`, default
+`127.0.0.1:3939`) — the way `deploy/omarchy-cashud.service` does it. The bare
+binary comes up with `autopay=false wifi_enabled=false` and the public default
+mint, and then nothing in this section can happen.
+
 ## Provenance and what stayed in the rig
 
 `Amperstrand/tollgate-rig` keeps the record (archived at the end of the same
