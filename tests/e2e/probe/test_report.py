@@ -131,6 +131,25 @@ class ReportTests(unittest.TestCase):
         self.assertIn("3.0 s unexpected", md)      # t(299) -> t(302)
         self.assertIn("Definitions", md)
 
+    def test_ethernet_venue_windows_come_from_gateway_probe_not_ssid(self):
+        # cashud's wifi.on_tollgate_ap is SSID-based and reads False all run on
+        # a wired client; the gateway advertisement probe is the truth there.
+        s = status_log(600, renewals_at=range(60, 600, 40))
+        for i, row in enumerate(s):
+            row["wifi"]["on_tollgate_ap"] = False          # wired: never "on AP" by SSID
+            row["gateway_up"] = not (200 <= i <= 230)     # gateway silent for a window
+        r = run(probe_log(600, fails=range(200, 226)), s)
+        self.assertEqual(r["off_ap_source"], "gateway :2121 advertisement")
+        self.assertEqual(len(r["off_ap_windows"]), 1)
+        self.assertEqual(r["downtime_seconds_unexpected"], 0.0)
+        self.assertEqual(r["verdict"], "PASS")
+
+    def test_without_gateway_probe_the_ssid_flag_is_used(self):
+        s = status_log(600, renewals_at=range(60, 600, 40), off_ap=(200, 230))
+        r = run(probe_log(600, fails=range(200, 226)), s)
+        self.assertEqual(r["off_ap_source"], "cashud wifi.on_tollgate_ap")
+        self.assertEqual(r["downtime_seconds_unexpected"], 0.0)
+
     def test_too_few_probes_is_inconclusive(self):
         r = run(probe_log(1), [])
         self.assertEqual(r["verdict"], "INCONCLUSIVE")
