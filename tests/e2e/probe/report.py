@@ -98,12 +98,18 @@ def summarise(probe_rows, status_rows, min_renewals):
     ok_n = sum(1 for p in probes if p["ok"])
     lat = sorted(p["ms"] for p in probes if p["ok"]) or [0.0]
 
-    # windows off the TollGate AP, from the status log (watchdog = expected)
+    # windows off the TollGate AP, from the status log (watchdog = expected).
+    # Two sources, by venue: sustained.sh samples the gateway's :2121
+    # advertisement (`gateway_up`) in every mode; in a Wi-Fi venue cashud's
+    # own wifi.on_tollgate_ap (SSID-based) is used when no gateway samples exist.
     off_windows, renewals_seen, renewal_times, halts, quarantined = [], 0, [], 0, 0
+    has_gw = any("gateway_up" in s for s in status_rows)
     prev_on, prev_ren, prev_t = None, None, None
     for s in status_rows:
         w = s.get("wifi") or {}
-        on = w.get("on_tollgate_ap")
+        on = (s.get("gateway_up") if has_gw else None)
+        if on is None:
+            on = w.get("on_tollgate_ap")
         ren = s.get("renewals")
         if prev_on is True and on is False:
             off_windows.append({"start": prev_t, "end": None})
@@ -155,6 +161,8 @@ def summarise(probe_rows, status_rows, min_renewals):
         "downtime_seconds_expected": round(dt(1, False) - dt(1, True), 3),
         "downtime_seconds_unexpected": dt(1, True),
         "off_ap_windows": [{"seconds": round(w["seconds"], 3)} for w in off_windows],
+        "off_ap_source": ("gateway :2121 advertisement" if has_gw else "cashud wifi.on_tollgate_ap"
+                          if status_rows else "none"),
         "renewals": renewals_seen,
         "renewal_times": renewal_times,
         "autopay_halted_samples": halts,

@@ -6,6 +6,15 @@
 #                  [--probe-url http://example.com/] [--source-ip IP]
 #                  [--cashud http://127.0.0.1:3939] [--skip-harness-first]
 #                  [--watchdog-at SECONDS] [--ap-down CMD] [--ap-up CMD] [--watchdog-hold 30]
+#                  [--ethernet --gateway IP]
+#
+# --ethernet: the client is wired to the router (PRTA's local QEMU venue: the
+#   Debian client VM sits on the OpenWrt VM's LAN by virtio-net). cashud's
+#   first-connect autopay and its fallback need an active "TollGate*" SSID, so
+#   there is nothing to join or restore; instead the first payment is made
+#   explicitly (/tollgate/pay with the gateway) and the run measures what is
+#   SSID-independent: the renewal loop, the tunnel, the gaps. --watchdog-* are
+#   Wi-Fi-only (no rejoin without an SSID).
 #
 # Phases
 #   0  run.sh e2e once (the moved rig harness: join → autopay → internet → restore)
@@ -25,7 +34,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CASHUD="${CASHUD:-http://127.0.0.1:3939}"
 DURATION=3600; OUT=""; MIN_RENEWALS=13; URL="http://example.com/"; SRC=""
-WATCH_AT=0; AP_DOWN=""; AP_UP=""; HOLD=30; HARNESS_FIRST=1
+WATCH_AT=0; AP_DOWN=""; AP_UP=""; HOLD=30; HARNESS_FIRST=1; MODE=wifi; GW=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,6 +49,8 @@ while [ $# -gt 0 ]; do
     --ap-up) AP_UP="$2"; shift 2 ;;
     --watchdog-hold) HOLD="$2"; shift 2 ;;
     --skip-harness-first) HARNESS_FIRST=0; shift ;;
+    --ethernet) MODE=ethernet; HARNESS_FIRST=0; shift ;;
+    --gateway) GW="$2"; shift 2 ;;
     -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -90,13 +101,34 @@ rejoined()    { [ "$(on_ap)" = "true" ] && [ "$(active_ssid)" = "$TG_SSID" ] && 
 
 status_sampler() {
   while :; do
-    cashud status | jq -c --argjson t "$(now)" '{t_epoch:$t, renewals, autopay_halted, quarantined_payments,
-      blind_payments, payment_phase, balance_sats, pending_sats, wifi:{on_tollgate_ap,active_ssid,fallback}}' 2>/dev/null >> "$STATUS"
+    local gw_ip up
+    gw_ip="${GW:-$(cashud status | jq -r '.wifi.gateway_ip // empty' 2>/dev/null)}"
+    up=false
+    if [ -n "$gw_ip" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://${gw_ip}:2121/" 2>/dev/null)" = "200" ]; then up=true; fi
+    cashud status | jq -c --argjson t "$(now)" --argjson up "$up" '{t_epoch:$t, renewals, autopay_halted, quarantined_payments,
+      blind_payments, payment_phase, balance_sats, pending_sats, gateway_up:$up, wifi:{on_tollgate_ap,active_ssid,fallback}}' 2>/dev/null >> "$STATUS"
     sleep 1
   done
 }
 
+pay_first_session() {   # --ethernet: explicit gateway wins (main.rs tollgate_pay), no SSID gate
+  [ -n "$GW" ] || die "--ethernet needs --gateway <router ip>"
+  local resp sess
+  resp="$(cashud tollgate/pay "{\"gateway\":\"${GW}\"}")"
+  jq -e '.ok == true or has("session")' <<<"${resp:-{}}" >/dev/null 2>&1 \
+    || die "first payment refused by cashud: ${resp:-<empty>}"
+  for _ in $(seq 1 30); do
+    sess="$(cashud tollgate/session 2>/dev/null)"
+    if [ -n "$sess" ] && jq -e '.. | numbers | select(. > 0)' <<<"$sess" >/dev/null 2>&1; then
+      log "session: $(jq -c '{session_id,allotment,used,metric}' <<<"$sess" 2>/dev/null || echo "$sess")"; return 0
+    fi
+    sleep 3
+  done
+  die "paid but no session visible after 90 s"
+}
+
 restore_wifi() {   # cli/e2e-payment.sh e2e_restore
+  if [ "$MODE" = ethernet ]; then log "restore: nothing to restore on a wired client"; return 0; fi
   log "restore: wifi fallback"
   cashud wifi/fallback '{}' >/dev/null 2>&1 || true
   wait_for 40 "previous wifi back (active_ssid != TollGate)" back_on_fallback
@@ -120,7 +152,7 @@ need curl; need jq; need python3
 cashud status >/dev/null 2>&1 || die "cashud not reachable at $CASHUD"
 python3 "$HERE/probe/report.py" --help >/dev/null || die "probe/report.py not runnable"
 
-log "=== sustained run: duration=${DURATION}s out=$OUT cashud=$CASHUD ==="
+log "=== sustained run: mode=$MODE duration=${DURATION}s out=$OUT cashud=$CASHUD ==="
 TG_SSID="$(cashud wifi | jq -r '.tollgates[0].ssid // empty' 2>/dev/null)"
 
 if [ "$HARNESS_FIRST" -eq 1 ]; then
@@ -128,8 +160,14 @@ if [ "$HARNESS_FIRST" -eq 1 ]; then
   (cd "$HERE" && ./run.sh e2e) >> "$LOG" 2>&1 || die "run.sh e2e failed - see $LOG (the loop is not proven; nothing measured)"
 fi
 
-log "phase 1: join and stay"
-join_and_stay || die "could not join"
+if [ "$MODE" = ethernet ]; then
+  log "phase 0 skipped: run.sh e2e joins by WiFi (nmcli); this client is wired"
+  log "phase 1: first payment to the gateway $GW, then stay"
+  pay_first_session || die "no session"
+else
+  log "phase 1: join and stay"
+  join_and_stay || die "could not join"
+fi
 JOINED=1
 
 log "phase 2: hold ${DURATION}s with probe + status sampler"
@@ -141,6 +179,7 @@ START=$(date +%s); WATCHED=0
 while :; do
   ELAPSED=$(( $(date +%s) - START ))
   kill -0 "$PROBE_PID" 2>/dev/null || die "probe died at ${ELAPSED}s - see $LOG"
+  if [ "$WATCH_AT" -gt 0 ] && [ "$MODE" = ethernet ]; then die "--watchdog-* need a Wi-Fi venue: cashud's first-connect autopay is SSID-gated, a wired client cannot rejoin"; fi
   if [ "$WATCH_AT" -gt 0 ] && [ "$WATCHED" -eq 0 ] && [ "$ELAPSED" -ge "$WATCH_AT" ]; then
     WATCHED=1
     [ -n "$AP_DOWN" ] && [ -n "$AP_UP" ] || die "--watchdog-at needs --ap-down and --ap-up"
